@@ -175,6 +175,7 @@ Close #
   - `example`：必须以 `/` 开头，且为可直接请求的完整示例（Rule 1）。
   - `radar[].source`：不能包含 `https://` 协议前缀（Rule 3）。
   - `features`：准确标记，未使用 Playwright 时必须为 `requirePuppeteer: false`（Rule 8）。
+  - **访问限制**：同一网址本地可读、GitHub Actions 却收到源站 `403` 时，对照请求和日志，排除链接或请求配置错误。若确认存在访问限制，考虑为受影响的路由声明 `features.antiCrawler: true`，并在 PR 中说明实测差异。该标记只提示风险，不能解决 `403`；不要仅凭状态码推断封禁原因。
 - [ ] **3. 数据处理与性能**
   - **严禁手动裁剪标题与内容（No Title Trimming / AGENTS.md Rule 22 & pr_review_rules.md Rule 16）**：
     - 🚨 **核心红线**：严禁对提取的 `title`、`subtitle`、`headline` 等标题字段或 `description` 正文手动调用 `.trim()`、`.replaceAll(/\s+/g, ' ')` 或截断处理。
@@ -203,6 +204,7 @@ Close #
       ```
     - 避免深层嵌套的 `let author; if ... else if ...`，天然免疫 CodeFactor 圈复杂度警告。
   - 循环发起外部请求必须使用 `pMap` 设置并发度（concurrency 建议 2~5）。
+  - **多栏目聚合**：先合并列表、去重，再按排序规则选取候选项，最后请求详情。用 `getRouteLimit(ctx, 30)` 等方式设置合理的默认上限，避免先抓完所有详情再截断。实测冷启动和 `limit` 与过滤参数组合的结果；若候选范围有限，文档应说明范围，并引导只看一个栏目的用户直接订阅该栏目。
   - **严禁捕获并静默吞没详情页抓取异常（Fail Fast 铁律 / 反“静默降级假象”）**：
     - ❌ **严禁反模式**：在 `getArticleDetails` 中写 `try { cache.tryGet(...) } catch { return { title: item.title, link: item.link } }` 将失败的详情请求降级为仅有标题的空正文条目。
     - 💡 **底层原因**：详情请求失败（如 404/500/反爬拦截）必须直接抛出异常中断，以便 PR 自动化路由测试（`identify.mjs`）和上游监控能第一时间暴露破损。静默降级会让 CI 给出虚假绿灯，使残缺 Feed 长期潜伏。
@@ -221,6 +223,7 @@ Close #
       既天然符合“严禁对标题手动 trim”的审查红线，又具备 TypeScript 类型收窄能力，替代散落的三元表达式。
   - `description` 仅包含正文（剥离无关排版注释、元数据注释、标题、发布日期）（Rule 18）。
   - `pubDate` 使用 `parseDate` 与 `timezone`，**严禁使用 `new Date()` 填充伪造日期**（Rule 21）。
+  - **列表缺少日期**：检查文章 URL 是否包含日期（如 `/tYYYYMMDD_<id>.shtml`）。抽样对照官网明确标注的发布日期，确认可靠后再用它补齐列表日期，以便请求详情前排序和筛选。无法确认时查详情页，仍无可靠日期则留空。
   - `category` 存入标签/分类，不要混入正文。
   - **严禁使用未经校验的死链（Dead Links）作 Feed Image / Fallback（AGENTS.md Rule 47）**：
     - ❌ **臆想式兜底反模式**：习惯性地随手写入 `image: ... ?? 'http://www.site.com/favicon.png'`。很多传统媒体、政企网站改版后，这些根目录静态图标早已 404 或重定向失效。
@@ -284,7 +287,8 @@ git diff master -- 'lib/routes/**/*.ts' | grep -E 'stopOnError:\s*false'
 - **主动监听**：PR 创建后，AI 负责主动监听 CI 自动化路由测试状态及拉取 PR Review 评论（含 Codex Review 与人类维护者反馈）。
 - **遇异常立即阻断并汇报用户**：
   - ❌ **CI 构建/测试失败（如 Route Test failed、Docker build failed、Lint 报错等）**：**严禁自行修改 PR 正文或代码直接推送！** 必须提取 CI 日志中的关键失败原因向用户说明，并给出整改方案等待确认。
-  - ❌ **收到 Review 评论（无论是 Codex 机器人的 P1/P2 Badge 还是人类维护者的审查意见）**：**严禁自行静默修改推送！** 必须向用户原样反馈 Review 意见内容，分析违规原因并拟定修复方案，经用户明确同意后再执行。
+  - ❌ **收到 Review 评论（含自动化审查和人工意见）**：**严禁自行静默修改推送！** 向用户原样反馈意见，对照项目规范、源码和实际输出核实问题，提出处理建议，经用户明确同意后再执行。
+  - **有依据地保留实现**：若自动化建议会丢失有效内容或不适用，说明依据和取舍。经用户授权后，在原讨论中引用可复核的样例或上游先例，解释保留实现的理由，交由维护者判断。已回复不等于已解决，未经授权不要标记 Resolve。
   - ❌ **PR 被系统机器人或维护者关闭（CLOSED）**：**严禁自行 force-push 或另建新分支重开 PR！** 必须彻查关闭原因并向用户说明，由用户决策后续处理路径。
 
 ### 2. 授权后的修复与提交流程（必须经用户明确同意）
